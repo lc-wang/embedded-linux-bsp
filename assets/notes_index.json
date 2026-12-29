@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-24T10:06:40.773Z",
+  "generated_at": "2026-12-29T06:06:03.379Z",
   "index": {
     "notes": [
       {
@@ -499,6 +499,11 @@
             "name": "imx8mp-fsl-asoc-card-cpu-dai-probe-defer-analysis.md",
             "path": "cases-study/nxp/imx8mp-fsl-asoc-card-cpu-dai-probe-defer-analysis.md",
             "raw_url": "https://raw.githubusercontent.com/lc-wang/embedded-linux-bsp/main/cases-study/nxp/imx8mp-fsl-asoc-card-cpu-dai-probe-defer-analysis.md"
+          },
+          {
+            "name": "imx8mp-yocto-brcmfmac-bcm43752-p2p-mfp-upstream-analysis.md",
+            "path": "cases-study/nxp/imx8mp-yocto-brcmfmac-bcm43752-p2p-mfp-upstream-analysis.md",
+            "raw_url": "https://raw.githubusercontent.com/lc-wang/embedded-linux-bsp/main/cases-study/nxp/imx8mp-yocto-brcmfmac-bcm43752-p2p-mfp-upstream-analysis.md"
           },
           {
             "name": "imx93-m33-zephyr-ssd1680-lpspi-transfer-bug-analysis.md",
