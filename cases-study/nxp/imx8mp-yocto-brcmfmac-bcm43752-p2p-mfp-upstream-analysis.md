@@ -328,9 +328,9 @@ P2P client 的 18 次包含「失敗就停」的幾輪，會高估失敗率。�
 
 ### 5.6 已知問題：P2P client 偶發失敗
 
-目前看到三種，都不在這 4 筆修改的範圍內，而且都還沒有完全解決：
+目前看到四種，都不在這 4 筆修改的範圍內。（1）已有修正但尚未送出，其他還沒有完全解決：
 
-**（1）斷線事件晚到：試過的修正不完整。** P2P client 用 WPS 拿到密碼後會先斷線再重連。`brcmf_cfg80211_disconnect()` 送出 `DISASSOC` 就返回，沒有等韌體的 link down 事件。事件晚到時新連線已經開始，driver 就把它當成新連線失敗，但韌體其實會繼續連上，兩邊狀態從此不一致：
+**（1）斷線事件晚到：原因已確認，修正尚未送出。** P2P client 用 WPS 拿到密碼後會先斷線再重連。`brcmf_cfg80211_disconnect()` 送出 `DISASSOC` 就返回，沒有等韌體的 link down 事件。事件晚到時新連線已經開始，driver 就把它當成新連線失敗，但韌體其實會繼續連上，兩邊狀態從此不一致：
 
 ```text
 221.956  WPS 階段的連線結束，driver 送 DISASSOC 後立刻返回
@@ -338,16 +338,36 @@ P2P client 的 18 次包含「失敗就停」的幾輪，會高估失敗率。�
 221.975  舊連線的 link down 才到 → driver 回報新連線失敗
 ```
 
-試過的修正是像 bcmdhd 一樣等到 link down 再返回（最多 500 ms）。一般 STA 快速斷線重連也會踩到，用它來比對：
+修正的第一部分是像 bcmdhd 一樣等到 link down 再返回（最多 500 ms）。一般 STA 快速斷線重連也會踩到，用它來比對：
 
 | | 重連次數 | 此錯誤 | 超過 2 秒連不上 |
 |---|---|---|---|
 | 原版 | 47 | 13 | 8 |
-| 修正版 | 308 | 0 | 0 |
+| 只加等待 | 308 | 0 | 0 |
 
 這個行為由 `52617bee3718`（2022）引入，所有晶片共用這段程式碼，但只在 43752 上測過。
 
-STA 的情況解決了，但 P2P client 沒有。加上修正後，有一次從 WPS 成功到斷線完成花了 561 ms（其他輪是 11 到 23 ms），看起來是等滿 500 ms 都沒有等到 link down。事件在新連線開始後才出現，同樣的錯誤又發生。為什麼這次事件沒有先來，原因還不清楚。
+只加等待還不夠。P2P client 有一次等滿 500 ms 都沒有等到 link down，同樣的錯誤又發生。當次沒有詳細 log，之後重現出相同的症狀：WPS 完成後，GO 也會在約 10 ms 內送出 deauth，兩邊幾乎同時斷線：
+
+```text
+  0.0 ms  板子送 DISASSOC，指令正常返回
+  1～9 ms  才收到對端的 deauth，韌體沒有送 link down
+~545 ms  等待逾時，開始新連線
+~550 ms  舊連線的 link down 才到 → driver 回報新連線失敗
+```
+
+這種順序下，韌體會扣住 link down，直到下一次連線才送出，所以加長等待時間沒有用。平常連線中收到 deauth 時，`brcmf_link_down()` 會再送一次 `DISASSOC`；主動斷線時 `CONNECTED` 已經先清掉，這一步被跳過。
+
+修正的第二部分是在等待期間收到對端的 deauth 或 disassoc 時，補送一次 `DISASSOC`，link down 幾毫秒內就會來。加入測試用的延遲，刻意讓兩邊同時斷線來比對：
+
+| | 測試次數 | 踩到上述順序 | 其中失敗 |
+|---|---|---|---|
+| 只加等待 | 36 | 9 | 9 |
+| 等待並補送 `DISASSOC` | 35 | 12 | 0 |
+
+拿掉測試延遲後，STA 快速重連 272 次沒有再出現這個錯誤，STA、AP、強制 MFP 和 P2P GO 也正常。
+
+補送 `DISASSOC` 不是 bcmdhd 的做法。bcmdhd 在主動斷線期間收到 deauth 時不會補送，而是等待逾時後直接回報斷線，並在下次連線前檢查韌體是否還連著。這部分只看過程式碼，沒有實測。
 
 Android 的後續分析
 [`imx8mp-brcmfmac-p2p-client-phase2-reconnect-linkdown-analysis.md`](imx8mp-brcmfmac-p2p-client-phase2-reconnect-linkdown-analysis.md)
@@ -366,7 +386,17 @@ Android 的後續分析
 
 **（3）重連被韌體中止：未解。** WPS 後重連時收到 `event 0 status 4`（ABORT），再次連線後 20 秒都沒有結果。只看過一次。
 
-同時加上（1）和（2）的修改，P2P client 12 次成功 10 次，失敗的兩次分別是（1）和（3）。只加（1）時是 12 次成功 11 次，所以整體成功率還看不出改善。
+**（4）協商前找不到對方：未解。** driver 回報 `Couldn't find peer's channel`，協商沒有開始。只看過一次，原因沒有查。
+
+一般情況下的 P2P client 測試，每次 12 輪：
+
+| 加上的修改 | 成功 | 失敗原因 |
+|---|---|---|
+| （1）只加等待 | 11 | （2） |
+| （1）只加等待，加（2） | 10 | （1）、（3）各 1 次 |
+| （1）完整修正 | 11 | （4） |
+
+次數太少，看不出整體成功率的差別。
 
 另外，log 偶爾出現 `brcmf_sdio_bus_sleep: error while changing bus sleep state -110`。原版 driver 也有，和這 4 筆無關，原因沒有查。
 
@@ -382,7 +412,7 @@ Android 的後續分析
 | 1、3、4 | `d2587c57ffd8` ("brcmfmac: add 43752 SDIO ids and initialization") |
 | 2 | `398ce273d6b1` ("wifi: brcmfmac: cfg80211: Add support for scan params v2") |
 
-- §5.6 的（1）和（2）都還沒有送出，（1）要先查清楚 P2P client 的情況。
+- §5.6 的（1）和（2）都還沒有送出。（1）已在本地整理成一筆 commit，但還沒有在 mainline 樹上重新編譯。
 - 送出前查過 patchwork（2024 年起標題有 brcmfmac 的 patch），沒有同樣的修正。其他專案有類似的做法但沒有送 upstream，例如 linux-omamobile PR #435（BCM4398）的 `p2p_dev` 和 v2 到 v4 掃描。
 
 ## 7. 結論與建議
