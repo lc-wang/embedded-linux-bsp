@@ -412,7 +412,7 @@ Android 的後續分析
 | 1、3、4 | `d2587c57ffd8` ("brcmfmac: add 43752 SDIO ids and initialization") |
 | 2 | `398ce273d6b1` ("wifi: brcmfmac: cfg80211: Add support for scan params v2") |
 
-- §5.6 的（1）和（2）都還沒有送出。（1）已在本地整理成一筆 commit，但還沒有在 mainline 樹上重新編譯。
+- §5.6 的（1）和（2）都還沒有送出。（1）已在本地整理成一筆 commit，並以 wireless-next 為基礎編譯過 arm64 的 `brcmfmac` 模組（`W=1`，沒有警告），但沒有在 mainline kernel 上開機測試。
 - 送出前查過 patchwork（2024 年起標題有 brcmfmac 的 patch），沒有同樣的修正。其他專案有類似的做法但沒有送 upstream，例如 linux-omamobile PR #435（BCM4398）的 `p2p_dev` 和 v2 到 v4 掃描。
 
 ## 7. 結論與建議
